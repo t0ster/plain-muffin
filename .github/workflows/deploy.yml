@@ -8,26 +8,21 @@ on:
 permissions:
   contents: read
 
-# One deploy per ref at a time; never cancel a rollout halfway.
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  # Same registry, two names -- keep both:
-  #   push (CI, over Tailscale): 100.71.37.20:5000   (plain HTTP, tailnet only)
-  #   pull (k3d, chart values):  localhost:5000      (k3d mirrors it to `local-registry`)
+  # Same registry the chart pulls as localhost:5000 (k3d mirror); only reachable over Tailscale.
   REGISTRY_PUSH: 100.71.37.20:5000
   IMAGE: plain-muffin-api
 
 jobs:
   backend:
-    # Native arm64 runner: oracle-1 is arm64, so no QEMU emulation.
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
 
-      # Joins the tailnet as an ephemeral, pre-approved node tagged tag:ci (removed after the run).
       - uses: tailscale/github-action@v4
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -37,7 +32,7 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
         with:
-          # Host networking so BuildKit can reach the tailnet registry; it speaks plain HTTP.
+          # BuildKit needs host networking to reach the tailnet.
           driver-opts: network=host
           buildkitd-config-inline: |
             [registry."${{ env.REGISTRY_PUSH }}"]
@@ -58,7 +53,7 @@ jobs:
         with:
           version: v4.3.3
 
-      - name: Write kubeconfig (namespaced ci-deployer ServiceAccount)
+      - name: Write kubeconfig
         run: |
           install -m 600 /dev/null "$RUNNER_TEMP/kubeconfig"
           printf '%s\n' "$KUBE_CONFIG" > "$RUNNER_TEMP/kubeconfig"
@@ -68,11 +63,10 @@ jobs:
 
       - name: helm upgrade
         env:
-          SITE_ORIGIN: ${{ vars.SITE_ORIGIN }} # e.g. https://www.example.com when infra custom_domain is set
+          SITE_ORIGIN: ${{ vars.SITE_ORIGIN }}
         run: |
           extra=()
           if [ -n "$SITE_ORIGIN" ]; then extra+=(--set "cors.extraOrigins={$SITE_ORIGIN}"); fi
-          # Namespace is pre-created by infra/k8s (the CI SA cannot create namespaces).
           helm upgrade --install plain-muffin-api charts/plain-muffin-api \
             --namespace plain-muffin \
             --rollback-on-failure --wait=watcher --timeout 5m \
@@ -95,7 +89,6 @@ jobs:
       - run: npm run build
         env:
           PUBLIC_API_BASE_URL: ${{ vars.PUBLIC_API_BASE_URL || 'https://plain-muffin-api.o1.btsolutions.co' }}
-      # Uploads frontend/dist/ as a new version of the Worker created by Terraform (infra/cloudflare/).
       - run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

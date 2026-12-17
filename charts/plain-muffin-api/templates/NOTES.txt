@@ -1,5 +1,0 @@
-{{ include "api.fullname" . }} {{ include "api.tag" . }} deployed.
-{{- if .Values.ingress.enabled }}
-  https://{{ .Values.ingress.host }}/health
-  https://{{ .Values.ingress.host }}/api/hello
-{{- end }}

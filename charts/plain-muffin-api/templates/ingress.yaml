@@ -1,5 +1,4 @@
 {{- if .Values.ingress.enabled }}
-# No tls: block -- Coolify's Traefik terminates TLS and forwards plain HTTP to k3s Traefik.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

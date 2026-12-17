@@ -1,5 +1,3 @@
-# CI deployer for `helm upgrade --install` in the plain-muffin namespace only (no ClusterRole).
-# Helm stores releases as Secrets, so this SA can read/write EVERY Secret in plain-muffin.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -21,7 +19,7 @@ metadata:
   name: ci-deployer
   namespace: plain-muffin
 rules:
-  # Objects the chart manages, plus Helm release storage (secrets).
+  # secrets: Helm stores releases there, so CI can read every Secret in this namespace.
   - apiGroups: [""]
     resources: ["services", "configmaps", "secrets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -31,7 +29,6 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["ingresses"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  # Read-only, for `--wait` readiness checks and debugging.
   - apiGroups: ["apps"]
     resources: ["replicasets"]
     verbs: ["get", "list", "watch"]

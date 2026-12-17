@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Print a kubeconfig for the ci-deployer ServiceAccount (namespace-scoped) to STDOUT only.
-# Never write it into the repo. Pipe it straight into the GitHub secret:
-#   KUBECONFIG=~/.kube/oracle-k3d-dev.yaml infra/k8s/ci-kubeconfig.sh | gh secret set KUBE_CONFIG
-# Server defaults to the tailnet IP (in the k3s cert SANs), so CI needs no MagicDNS.
 set -euo pipefail
 server=${KUBE_SERVER:-https://100.71.37.20:6550}
 ns=plain-muffin

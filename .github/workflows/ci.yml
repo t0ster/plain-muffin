@@ -58,7 +58,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.17.3
-      # Static checks only; plan/apply run via the manual terraform.yml workflow.
       - run: terraform fmt -check -recursive
         working-directory: infra
       - run: terraform init -backend=false -input=false && terraform validate

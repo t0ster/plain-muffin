@@ -1,3 +1,2 @@
-# Copy to backend.hcl (gitignored), then: terraform init -backend-config=backend.hcl
 bucket    = "plain-muffin-tfstate"
-endpoints = { s3 = "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com" }
+endpoints = { s3 = "https://<account_id>.r2.cloudflarestorage.com" }
