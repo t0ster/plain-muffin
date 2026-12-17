@@ -4,6 +4,8 @@
 - **API**: [FastAPI](https://fastapi.tiangolo.com) (`api/`) on the oracle-1 k3d cluster, packaged as a Helm chart (`deploy/helm/plain-muffin-api/`) and served at `https://plain-muffin-api.o1.btsolutions.co`. The site calls it from the browser.
 - **CI/CD**: GitHub Actions (`.github/workflows/`). A push to `main` deploys both.
 
+**Live** (provisioned 2026-12-18): site https://plain-muffin.btsolutions.workers.dev, API https://plain-muffin-api.o1.btsolutions.co. Cloudflare account `b87ab7dfb1c613c8250a09d4b785b6d4`, Terraform state in R2 bucket `plain-muffin-tfstate`.
+
 ```
 browser ─▶ Cloudflare Worker (dist/)          ─ static HTML/JS
         └▶ Coolify Traefik :443 (Let's Encrypt) ─▶ k3d Traefik ─▶ Ingress ─▶ plain-muffin-api pods
@@ -34,7 +36,9 @@ API env: `CORS_ALLOW_ORIGINS` (comma-separated) and `CORS_ALLOW_ORIGIN_REGEX`; `
 
 ## Cloudflare (web)
 
-Terraform owns the **Worker** (`cloudflare_worker`) and the optional **custom domain** (`cloudflare_workers_custom_domain`, which also creates the DNS record and certificate). Wrangler (`wrangler.jsonc`) uploads versions: the code plus the `dist/` assets, along with `workers_dev` and observability. Settings Terraform leaves unset are optional/computed, so the two tools don't drift.
+Terraform owns the **Worker** (`cloudflare_worker`) and the optional **custom domain** (`cloudflare_workers_custom_domain`, which also creates the DNS record and certificate). Wrangler (`wrangler.jsonc`) uploads versions: the code plus the `dist/` assets, along with `workers_dev` and observability. Wrangler-owned settings are listed in `lifecycle.ignore_changes`, because the provider defaults them to disabled and would undo every deploy. After a `wrangler deploy`, `terraform plan` shows no changes.
+
+Locally, the Terraform provider and Wrangler also accept the Global API Key (`CLOUDFLARE_EMAIL` + `CLOUDFLARE_API_KEY`); that is how this was provisioned. For CI, use a scoped token:
 
 1. API token (Dashboard → My Profile → API Tokens → Custom token):
    - Account → **Workers Scripts: Edit**. The API docs list only this, custom domains included.
@@ -51,6 +55,7 @@ terraform init && terraform apply               # creates R2 bucket plain-muffin
 If the local bootstrap state is lost: `terraform import cloudflare_r2_bucket.tfstate '<account_id>/plain-muffin-tfstate/default'`.
 
 3. **R2 credentials** for the state backend: Dashboard → R2 → Manage API tokens → create a token with **Object Read & Write** scoped to `plain-muffin-tfstate`. Keep the Access Key ID and Secret Access Key. These aren't managed in Terraform, because creating them would need a token that can edit API tokens.
+   - **Done:** a token with Bucket Item Read + Write on `plain-muffin-tfstate` only was created via the API (`/user/tokens`; access key ID = token ID, secret = SHA-256 of the token value). It is stored outside the repo in `~/.config/plain-muffin/r2-tfstate.env` (mode 600): `source` it before running `terraform` in `infra/`, and use the same values for the `R2_*` GitHub secrets.
 
 4. **Main infra** (`infra/`, state in R2 via the `s3` backend, [Cloudflare guide](https://developers.cloudflare.com/terraform/advanced-topics/remote-backend/)):
 
@@ -64,7 +69,7 @@ terraform plan && terraform apply
 cd .. && CLOUDFLARE_ACCOUNT_ID=... npm run deploy   # astro build && wrangler deploy
 ```
 
-**State locking:** `use_lockfile = true` uses Terraform's S3-native lock file, which needs Terraform >= 1.10 and atomic conditional `PutObject` (`If-None-Match`). [R2's S3 compatibility docs](https://developers.cloudflare.com/r2/api/s3/api/) list that as supported, but locking against R2 has **not been tested end to end** here. The manual workflow also runs one at a time (`concurrency`).
+**State locking:** `use_lockfile = true` uses Terraform's S3-native lock file, which needs Terraform >= 1.10 and atomic conditional `PutObject` (`If-None-Match`). [R2's S3 compatibility docs](https://developers.cloudflare.com/r2/api/s3/api/) list that as supported. Verified on 2026-12-18: plan/apply acquired and released the lock in R2. Concurrent runs have not been tested. The manual workflow also runs one at a time (`concurrency`).
 
 Run `terraform apply` before the first `wrangler deploy`. If Wrangler creates the Worker first, `terraform import cloudflare_worker.site '<account_id>/<worker_id>'` brings it under Terraform (the Worker ID is shown in the dashboard and returned by the Workers API).
 
