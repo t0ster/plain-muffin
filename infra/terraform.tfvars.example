@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+# API token: export CLOUDFLARE_API_TOKEN=... (never stored here)
+
+account_id = "0123456789abcdef0123456789abcdef"
+
+# worker_name         = "plain-muffin"
+# workers_dev_enabled = true
+
+# Optional custom domain:
+# custom_domain = "www.example.com"
+# zone_id       = "0123456789abcdef0123456789abcdef"
