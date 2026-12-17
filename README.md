@@ -50,11 +50,11 @@ helm upgrade --install plain-muffin-api charts/plain-muffin-api -n plain-muffin 
 
 - **Tailscale:**
   - Tag `tag:ci`.
-  - An OAuth client with the `auth_keys` scope for that tag.
+  - An OIDC trust credential (GitHub issuer, `auth_keys` scope, that tag), subject `repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:production`.
   - An access rule allowing `tag:ci` → `100.71.37.20:5000,6550`.
 - **Secrets:**
-  - `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`
+  - `TS_OAUTH_CLIENT_ID`, `TS_AUDIENCE` (the credential's client ID and audience)
   - `KUBE_CONFIG` (`infra/k8s/ci-kubeconfig.sh | gh secret set KUBE_CONFIG`)
-  - `CLOUDFLARE_API_TOKEN` (Workers Scripts + R2 Storage: Edit), `CLOUDFLARE_ACCOUNT_ID`
+  - `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit, Account Settings: Read), `CLOUDFLARE_ACCOUNT_ID`
   - `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`
 - **Optional vars:** `PUBLIC_API_BASE_URL`, `SITE_ORIGIN`, `CUSTOM_DOMAIN`, `ZONE_ID`.

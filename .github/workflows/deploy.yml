@@ -20,13 +20,18 @@ env:
 jobs:
   backend:
     runs-on: ubuntu-24.04-arm
+    # Tailscale's OIDC credential trusts only this repo's production environment.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
 
       - uses: tailscale/github-action@v4
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          audience: ${{ secrets.TS_AUDIENCE }}
           tags: tag:ci
           ping: 100.71.37.20
 
