@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (gitignored).
+account_id = "0123456789abcdef0123456789abcdef"
+# bucket_name = "plain-muffin-tfstate"
+# location    = "weur"

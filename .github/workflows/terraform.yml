@@ -1,0 +1,57 @@
+name: terraform
+
+# Manual only: Terraform is never applied on push.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: plan, or plan + apply
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+permissions:
+  contents: read
+
+# Never two runs against the same state at once (the R2 lock file is a second guard).
+concurrency:
+  group: terraform-infra
+  cancel-in-progress: false
+
+jobs:
+  infra:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # R2 API token (Object Read & Write on the state bucket), used by the s3 backend.
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Backend config and optional vars
+        env:
+          ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET || 'plain-muffin-tfstate' }}
+          CUSTOM_DOMAIN: ${{ vars.CUSTOM_DOMAIN }}
+          ZONE_ID: ${{ vars.ZONE_ID }}
+        run: |
+          printf 'bucket    = "%s"\nendpoints = { s3 = "https://%s.r2.cloudflarestorage.com" }\n' \
+            "$TF_STATE_BUCKET" "$ACCOUNT_ID" > backend.hcl
+          # Export only when set: an empty TF_VAR would turn null into "".
+          if [ -n "$CUSTOM_DOMAIN" ]; then echo "TF_VAR_custom_domain=$CUSTOM_DOMAIN" >> "$GITHUB_ENV"; fi
+          if [ -n "$ZONE_ID" ]; then echo "TF_VAR_zone_id=$ZONE_ID" >> "$GITHUB_ENV"; fi
+
+      - run: terraform init -input=false -backend-config=backend.hcl
+      - run: terraform plan -input=false -out=tfplan
+      - if: inputs.action == 'apply'
+        run: terraform apply -input=false tfplan
