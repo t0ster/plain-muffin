@@ -1,6 +1,6 @@
 # plain-muffin
 
-Astro site on Cloudflare Workers ([plain-muffin.btsolutions.workers.dev](https://plain-muffin.btsolutions.workers.dev)) calling a FastAPI service on the oracle-1 k3d cluster ([plain-muffin-api.o1.btsolutions.co](https://plain-muffin-api.o1.btsolutions.co/api/hello)).
+Astro site on Cloudflare Workers ([plain-muffin.btsolutions.workers.dev](https://plain-muffin.btsolutions.workers.dev)) calling a FastAPI service on k3s ([plain-muffin-api.o1.btsolutions.co](https://plain-muffin-api.o1.btsolutions.co/api/hello)).
 
 ```
 frontend/          Astro (npm); wrangler deploys dist/
@@ -31,7 +31,7 @@ Manual:
   && terraform init -backend-config=backend.hcl && terraform apply)
 (cd frontend && npm run deploy)
 
-# k3s (admin kubeconfig: ~/.kube/oracle-k3d-dev.yaml)
+# k3s (admin kubeconfig)
 kubectl apply -f infra/k8s/namespace.yaml -f infra/k8s/ci-rbac.yaml
 helm upgrade --install plain-muffin-api charts/plain-muffin-api -n plain-muffin \
   --rollback-on-failure --wait=watcher --set image.tag=<tag>
@@ -40,18 +40,18 @@ helm upgrade --install plain-muffin-api charts/plain-muffin-api -n plain-muffin 
 ## Notes
 
 - **Ownership:** Terraform owns the Worker and custom domain, and Wrangler owns the code, assets, `workers_dev` and observability (`ignore_changes`).
-- **Images:** CI pushes to `100.71.37.20:5000` over Tailscale, and k3d pulls the same registry as `localhost:5000`. Images are arm64.
-- **Public host:** `plain-muffin-api.o1.btsolutions.co` is listed in `/data/coolify/proxy/dynamic/k8s.yaml` on oracle-1. Coolify terminates TLS.
+- **Images:** CI pushes over Tailscale to the cluster's private registry, which k3s pulls as `localhost:5000`. Images are arm64.
+- **Public host:** the API host is routed to the cluster's ingress by a reverse proxy that terminates TLS.
 - **CORS:** the backend accepts `localhost:4321` and `*.workers.dev` previews. Add a custom domain via `SITE_ORIGIN` / `cors.extraOrigins`.
 - **R2 credentials:** stored in `~/.config/plain-muffin/r2-tfstate.env`. That key is limited to the state bucket.
-- **Registry cleanup:** manual. Delete old tags via the registry API, then run `registry garbage-collect` in `/data/registry`.
+- **Registry cleanup:** manual (delete old tags, then run registry garbage collection).
 
 ## CI setup
 
 - **Tailscale:**
   - Tag `tag:ci`.
   - An OIDC trust credential (GitHub issuer, `auth_keys` scope, that tag), subject `repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:production`.
-  - An access rule allowing `tag:ci` → `100.71.37.20:5000,6550`.
+  - An access rule allowing `tag:ci` to reach the cluster host's registry and k8s API ports.
 - **Secrets:**
   - `TS_OAUTH_CLIENT_ID`, `TS_AUDIENCE` (the credential's client ID and audience)
   - `KUBE_CONFIG` (`infra/k8s/ci-kubeconfig.sh | gh secret set KUBE_CONFIG`)
