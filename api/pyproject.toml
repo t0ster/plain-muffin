@@ -1,0 +1,18 @@
+[project]
+name = "plain-muffin-api"
+version = "0.1.0"
+description = "plain-muffin API (FastAPI)"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.168",
+    "uvicorn[standard]>=0.58",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18.1",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

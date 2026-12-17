@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "api.fullname" . }}
+  labels:
+    {{- include "api.labels" . | nindent 4 }}
+data:
+  APP_VERSION: {{ include "api.tag" . | quote }}
+  CORS_ALLOW_ORIGINS: {{ concat .Values.cors.allowOrigins .Values.cors.extraOrigins | uniq | join "," | quote }}
+  CORS_ALLOW_ORIGIN_REGEX: {{ .Values.cors.allowOriginRegex | quote }}

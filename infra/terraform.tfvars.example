@@ -3,8 +3,7 @@
 
 account_id = "0123456789abcdef0123456789abcdef"
 
-# worker_name         = "plain-muffin"
-# workers_dev_enabled = true
+# worker_name = "plain-muffin"
 
 # Optional custom domain:
 # custom_domain = "www.example.com"

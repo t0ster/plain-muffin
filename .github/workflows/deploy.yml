@@ -1,0 +1,98 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy per ref at a time; never cancel a rollout halfway.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Same registry, two names -- keep both:
+  #   push (CI, over Tailscale): 100.71.37.20:5000   (plain HTTP, tailnet only)
+  #   pull (k3d, chart values):  localhost:5000      (k3d mirrors it to `local-registry`)
+  REGISTRY_PUSH: 100.71.37.20:5000
+  IMAGE: plain-muffin-api
+
+jobs:
+  api:
+    # Native arm64 runner: oracle-1 is arm64, so no QEMU emulation.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      # Joins the tailnet as an ephemeral, pre-approved node tagged tag:ci (removed after the run).
+      - uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: 100.71.37.20
+
+      - uses: docker/setup-buildx-action@v4
+        with:
+          # Host networking so BuildKit can reach the tailnet registry; it speaks plain HTTP.
+          driver-opts: network=host
+          buildkitd-config-inline: |
+            [registry."${{ env.REGISTRY_PUSH }}"]
+              http = true
+              insecure = true
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: api
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.REGISTRY_PUSH }}/${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY_PUSH }}/${{ env.IMAGE }}:latest
+
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.3
+
+      - name: Write kubeconfig (namespaced ci-deployer ServiceAccount)
+        run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/kubeconfig"
+          printf '%s\n' "$KUBE_CONFIG" > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+
+      - name: helm upgrade
+        env:
+          SITE_ORIGIN: ${{ vars.SITE_ORIGIN }} # e.g. https://www.example.com when infra custom_domain is set
+        run: |
+          extra=()
+          if [ -n "$SITE_ORIGIN" ]; then extra+=(--set "cors.extraOrigins={$SITE_ORIGIN}"); fi
+          # Namespace is pre-created by deploy/k8s-bootstrap (the CI SA cannot create namespaces).
+          helm upgrade --install plain-muffin-api deploy/helm/plain-muffin-api \
+            --namespace plain-muffin \
+            --rollback-on-failure --wait=watcher --timeout 5m \
+            --set image.tag="$GITHUB_SHA" \
+            "${extra[@]}"
+
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          PUBLIC_API_BASE_URL: ${{ vars.PUBLIC_API_BASE_URL || 'https://plain-muffin-api.o1.btsolutions.co' }}
+      # Uploads dist/ as a new version of the Worker created by Terraform (infra/).
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

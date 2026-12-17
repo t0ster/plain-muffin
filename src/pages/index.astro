@@ -1,4 +1,5 @@
 ---
+import { PUBLIC_API_BASE_URL } from 'astro:env/client';
 ---
 
 <html lang="en">
@@ -8,9 +9,24 @@
 		<link rel="icon" href="/favicon.ico" />
 		<meta name="viewport" content="width=device-width" />
 		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
+		<title>plain-muffin</title>
 	</head>
 	<body>
-		<h1>Astro</h1>
+		<h1>plain-muffin</h1>
+		<p>API (<code>{PUBLIC_API_BASE_URL}</code>) says: <output id="api-message">loading…</output></p>
+
+		<script>
+			import { PUBLIC_API_BASE_URL } from 'astro:env/client';
+
+			const out = document.getElementById('api-message')!;
+			try {
+				const res = await fetch(new URL('/api/hello', PUBLIC_API_BASE_URL));
+				if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				const data: { message: string; version: string } = await res.json();
+				out.textContent = `${data.message} (api ${data.version})`;
+			} catch (err) {
+				out.textContent = `unavailable (${err instanceof Error ? err.message : err})`;
+			}
+		</script>
 	</body>
 </html>

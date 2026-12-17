@@ -1,33 +1,24 @@
-# Static Astro build served by Workers static assets (no Worker code needed).
-# https://developers.cloudflare.com/workers/static-assets/
-resource "cloudflare_workers_script" "site" {
-  account_id         = var.account_id
-  script_name        = var.worker_name
-  compatibility_date = var.compatibility_date
+# The Worker entity only. Wrangler (`npm run deploy` / CI) uploads versions: code + static assets
+# from ../dist, and owns the settings in ../wrangler.jsonc (workers_dev, preview_urls, observability).
+resource "cloudflare_worker" "site" {
+  account_id = var.account_id
+  name       = var.worker_name
 
-  assets = {
-    directory = var.assets_dir
-    config = {
-      html_handling      = "auto-trailing-slash"
-      not_found_handling = "404-page" # serves dist/404.html if src/pages/404.astro exists
-    }
+  lifecycle {
+    # The provider defaults these to "disabled" and would undo every `wrangler deploy`.
+    ignore_changes = [subdomain, observability, logpush, tail_consumers, tags]
   }
 }
 
-resource "cloudflare_workers_script_subdomain" "site" {
-  account_id  = var.account_id
-  script_name = cloudflare_workers_script.site.script_name
-  enabled     = var.workers_dev_enabled
-}
-
-# Optional custom domain. The DNS record and edge certificate are managed by Cloudflare.
+# Optional custom domain. Cloudflare creates the DNS record and edge certificate.
+# Requests return errors until the first `wrangler deploy` uploads a version.
 resource "cloudflare_workers_custom_domain" "site" {
   count = var.custom_domain == null ? 0 : 1
 
   account_id = var.account_id
   zone_id    = var.zone_id
   hostname   = var.custom_domain
-  service    = cloudflare_workers_script.site.script_name
+  service    = cloudflare_worker.site.name
 
   lifecycle {
     precondition {

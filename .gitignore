@@ -29,3 +29,9 @@ pnpm-debug.log*
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+
+# credentials: never commit generated kubeconfigs / SA tokens
+kubeconfig
+*.kubeconfig
+kubeconfig*.yaml
+*.token

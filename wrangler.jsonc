@@ -1,0 +1,16 @@
+// Wrangler deploys the static Astro build (Worker version + assets).
+// Terraform (infra/) owns the Worker entity and its custom domain: run `terraform apply` once before the first deploy.
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "plain-muffin",
+	"compatibility_date": "2026-12-01",
+	"assets": {
+		"directory": "./dist",
+		"html_handling": "auto-trailing-slash",
+		"not_found_handling": "404-page"
+	},
+	"workers_dev": true,
+	// Version preview URLs (<version>-plain-muffin.<subdomain>.workers.dev); the API CORS regex allows them.
+	"preview_urls": true,
+	"observability": { "enabled": true }
+}
