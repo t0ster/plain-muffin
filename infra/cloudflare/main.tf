@@ -1,5 +1,5 @@
 # The Worker entity only. Wrangler (`npm run deploy` / CI) uploads versions: code + static assets
-# from ../dist, and owns the settings in ../wrangler.jsonc (workers_dev, preview_urls, observability).
+# from frontend/dist, and owns the settings in frontend/wrangler.jsonc (workers_dev, preview_urls, observability).
 resource "cloudflare_worker" "site" {
   account_id = var.account_id
   name       = var.worker_name

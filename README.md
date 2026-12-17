@@ -1,7 +1,7 @@
 # plain-muffin
 
-- **Web**: static [Astro](https://astro.build) site on Cloudflare **Workers static assets**. Terraform (`infra/`) owns the Worker and its custom domain; Wrangler uploads the site.
-- **API**: [FastAPI](https://fastapi.tiangolo.com) (`api/`) on the oracle-1 k3d cluster, packaged as a Helm chart (`deploy/helm/plain-muffin-api/`) and served at `https://plain-muffin-api.o1.btsolutions.co`. The site calls it from the browser.
+- **Web**: static [Astro](https://astro.build) site (`frontend/`) on Cloudflare **Workers static assets**. Terraform (`infra/cloudflare/`) owns the Worker and its custom domain; Wrangler uploads the site.
+- **API**: [FastAPI](https://fastapi.tiangolo.com) (`backend/`) on the oracle-1 k3d cluster, packaged as a Helm chart (`charts/plain-muffin-api/`) and served at `https://plain-muffin-api.o1.btsolutions.co`. The site calls it from the browser.
 - **CI/CD**: GitHub Actions (`.github/workflows/`). A push to `main` deploys both.
 
 **Live** (provisioned 2026-12-18): site https://plain-muffin.btsolutions.workers.dev, API https://plain-muffin-api.o1.btsolutions.co. Cloudflare account `b87ab7dfb1c613c8250a09d4b785b6d4`, Terraform state in R2 bucket `plain-muffin-tfstate`.
@@ -11,32 +11,45 @@ browser ─▶ Cloudflare Worker (dist/)          ─ static HTML/JS
         └▶ Coolify Traefik :443 (Let's Encrypt) ─▶ k3d Traefik ─▶ Ingress ─▶ plain-muffin-api pods
 ```
 
+## Layout
+
+```
+frontend/                 Astro site (npm; wrangler.jsonc deploys dist/)
+backend/                  FastAPI service (uv) + Dockerfile
+charts/plain-muffin-api/  Helm chart for the API
+infra/bootstrap/          Terraform: R2 bucket for remote state (local state)
+infra/cloudflare/         Terraform: Worker + optional custom domain (state in R2)
+infra/k8s/                Cluster prerequisites: namespace + CI ServiceAccount (kubectl apply once)
+.github/workflows/        ci.yml, deploy.yml, terraform.yml
+```
+
 ## Local development
 
 Requires Node >= 22.23.4 + npm, [uv](https://docs.astral.sh/uv/), Terraform >= 1.10 (`brew install hashicorp/tap/terraform`; core Homebrew stops at 1.5.7), Helm 4.
 
 ```bash
+cd frontend
 npm install
 npm run dev          # http://localhost:4321
 npm run build        # -> dist/
 npm run preview
 ```
 
-The API base URL is inlined at build time from `PUBLIC_API_BASE_URL` (default `https://plain-muffin-api.o1.btsolutions.co`; see `.env.example` and `astro.config.mjs`).
+The API base URL is inlined at build time from `PUBLIC_API_BASE_URL` (default `https://plain-muffin-api.o1.btsolutions.co`; see `frontend/.env.example` and `frontend/astro.config.mjs`).
 
 ```bash
-cd api
+cd backend
 uv sync
 uv run pytest
 uv run uvicorn app.main:app --reload    # http://localhost:8000/api/hello
-PUBLIC_API_BASE_URL=http://localhost:8000 npm run dev   # from the repo root, site -> local API
+PUBLIC_API_BASE_URL=http://localhost:8000 npm run dev   # in frontend/, site -> local API
 ```
 
 API env: `CORS_ALLOW_ORIGINS` (comma-separated) and `CORS_ALLOW_ORIGIN_REGEX`; `APP_VERSION` is set by the chart to the image tag.
 
 ## Cloudflare (web)
 
-Terraform owns the **Worker** (`cloudflare_worker`) and the optional **custom domain** (`cloudflare_workers_custom_domain`, which also creates the DNS record and certificate). Wrangler (`wrangler.jsonc`) uploads versions: the code plus the `dist/` assets, along with `workers_dev` and observability. Wrangler-owned settings are listed in `lifecycle.ignore_changes`, because the provider defaults them to disabled and would undo every deploy. After a `wrangler deploy`, `terraform plan` shows no changes.
+Terraform owns the **Worker** (`cloudflare_worker`) and the optional **custom domain** (`cloudflare_workers_custom_domain`, which also creates the DNS record and certificate). Wrangler (`frontend/wrangler.jsonc`) uploads versions: the code plus the `frontend/dist/` assets, along with `workers_dev` and observability. Wrangler-owned settings are listed in `lifecycle.ignore_changes`, because the provider defaults them to disabled and would undo every deploy. After a `wrangler deploy`, `terraform plan` shows no changes.
 
 Locally, the Terraform provider and Wrangler also accept the Global API Key (`CLOUDFLARE_EMAIL` + `CLOUDFLARE_API_KEY`); that is how this was provisioned. For CI, use a scoped token:
 
@@ -55,18 +68,18 @@ terraform init && terraform apply               # creates R2 bucket plain-muffin
 If the local bootstrap state is lost: `terraform import cloudflare_r2_bucket.tfstate '<account_id>/plain-muffin-tfstate/default'`.
 
 3. **R2 credentials** for the state backend: Dashboard → R2 → Manage API tokens → create a token with **Object Read & Write** scoped to `plain-muffin-tfstate`. Keep the Access Key ID and Secret Access Key. These aren't managed in Terraform, because creating them would need a token that can edit API tokens.
-   - **Done:** a token with Bucket Item Read + Write on `plain-muffin-tfstate` only was created via the API (`/user/tokens`; access key ID = token ID, secret = SHA-256 of the token value). It is stored outside the repo in `~/.config/plain-muffin/r2-tfstate.env` (mode 600): `source` it before running `terraform` in `infra/`, and use the same values for the `R2_*` GitHub secrets.
+   - **Done:** a token with Bucket Item Read + Write on `plain-muffin-tfstate` only was created via the API (`/user/tokens`; access key ID = token ID, secret = SHA-256 of the token value). It is stored outside the repo in `~/.config/plain-muffin/r2-tfstate.env` (mode 600): `source` it before running `terraform` in `infra/cloudflare/`, and use the same values for the `R2_*` GitHub secrets.
 
-4. **Main infra** (`infra/`, state in R2 via the `s3` backend, [Cloudflare guide](https://developers.cloudflare.com/terraform/advanced-topics/remote-backend/)):
+4. **Main infra** (`infra/cloudflare/`, state in R2 via the `s3` backend, [Cloudflare guide](https://developers.cloudflare.com/terraform/advanced-topics/remote-backend/)):
 
 ```bash
-cd infra
+cd infra/cloudflare
 cp backend.hcl.example backend.hcl              # bucket + https://<account_id>.r2.cloudflarestorage.com
 cp terraform.tfvars.example terraform.tfvars    # account_id (+ custom_domain, zone_id)
 export AWS_ACCESS_KEY_ID=<r2 access key id> AWS_SECRET_ACCESS_KEY=<r2 secret>
 terraform init -backend-config=backend.hcl      # add -migrate-state if a local terraform.tfstate already exists
 terraform plan && terraform apply
-cd .. && CLOUDFLARE_ACCOUNT_ID=... npm run deploy   # astro build && wrangler deploy
+cd ../../frontend && CLOUDFLARE_ACCOUNT_ID=... npm run deploy   # astro build && wrangler deploy
 ```
 
 **State locking:** `use_lockfile = true` uses Terraform's S3-native lock file, which needs Terraform >= 1.10 and atomic conditional `PutObject` (`If-None-Match`). [R2's S3 compatibility docs](https://developers.cloudflare.com/r2/api/s3/api/) list that as supported. Verified on 2026-12-18: plan/apply acquired and released the lock in R2. Concurrent runs have not been tested. The manual workflow also runs one at a time (`concurrency`).
@@ -85,7 +98,7 @@ Cluster: k3d `dev` on oracle-1 (arm64). The API is reachable only over Tailscale
 
 ```bash
 export KUBECONFIG=~/.kube/oracle-k3d-dev.yaml
-kubectl apply -f deploy/k8s-bootstrap/namespace.yaml -f deploy/k8s-bootstrap/ci-rbac.yaml
+kubectl apply -f infra/k8s/namespace.yaml -f infra/k8s/ci-rbac.yaml
 ```
 
 - `ci-deployer` is a ServiceAccount with a **namespaced** Role (no ClusterRole). It can manage deployments, services, configmaps and ingresses in `plain-muffin`.
@@ -101,7 +114,7 @@ kubectl apply -f deploy/k8s-bootstrap/namespace.yaml -f deploy/k8s-bootstrap/ci-
 **Manual deploy** (Helm 4: `--rollback-on-failure` replaced `--atomic`):
 
 ```bash
-helm upgrade --install plain-muffin-api deploy/helm/plain-muffin-api \
+helm upgrade --install plain-muffin-api charts/plain-muffin-api \
   --namespace plain-muffin --create-namespace \
   --rollback-on-failure --wait=watcher --timeout 5m \
   --set image.tag=<tag>
@@ -128,9 +141,9 @@ Deleting by digest removes every tag that points to it, `latest` included if it'
 
 - `ci.yml` runs on PRs and pushes to `main`: Astro build, API pytest, `helm lint`/`template`, `terraform fmt`/`validate`.
 - `deploy.yml` runs on pushes to `main` (and manually), one at a time per ref (`concurrency`, never cancelled midway):
-  - **api**: runs on `ubuntu-24.04-arm` (native arm64). It joins the tailnet with `tailscale/github-action` as an ephemeral, pre-approved `tag:ci` node, removed after the run. It pushes the image over HTTP to `100.71.37.20:5000`, then runs `helm upgrade --install --rollback-on-failure` with `image.tag=$GITHUB_SHA`, using the namespaced `ci-deployer` kubeconfig.
-  - **web**: `npm ci`, `astro build`, `wrangler deploy`.
-- `terraform.yml` is manual only (`workflow_dispatch`, choose `plan` or `apply`) and never runs twice at once. It runs `infra/` against the R2 backend and builds `backend.hcl` from `CLOUDFLARE_ACCOUNT_ID` + `TF_STATE_BUCKET` (default `plain-muffin-tfstate`). It never touches `infra/bootstrap/`.
+  - **backend**: runs on `ubuntu-24.04-arm` (native arm64). It joins the tailnet with `tailscale/github-action` as an ephemeral, pre-approved `tag:ci` node, removed after the run. It pushes the image over HTTP to `100.71.37.20:5000`, then runs `helm upgrade --install --rollback-on-failure` with `image.tag=$GITHUB_SHA`, using the namespaced `ci-deployer` kubeconfig.
+  - **frontend**: `npm ci`, `astro build`, `wrangler deploy` (in `frontend/`).
+- `terraform.yml` is manual only (`workflow_dispatch`, choose `plan` or `apply`) and never runs twice at once. It runs `infra/cloudflare/` against the R2 backend and builds `backend.hcl` from `CLOUDFLARE_ACCOUNT_ID` + `TF_STATE_BUCKET` (default `plain-muffin-tfstate`). It never touches `infra/bootstrap/`.
 
 `ubuntu-24.04-arm` works in private repos as of January 2026 ([GitHub changelog](https://github.blog/changelog/2026-01-29-arm64-standard-runners-are-now-available-in-private-repositories)). In private repos it uses the plan's included minutes, and minutes past that are billed. I haven't checked the per-minute arm64 rate; see GitHub's Actions pricing page. In public repos it is free.
 
@@ -146,10 +159,10 @@ Deleting by digest removes every tag that points to it, `latest` included if it'
 | Secret | Value |
 | --- | --- |
 | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` | Tailscale OAuth client |
-| `KUBE_CONFIG` | `KUBECONFIG=~/.kube/oracle-k3d-dev.yaml deploy/k8s-bootstrap/ci-kubeconfig.sh \| gh secret set KUBE_CONFIG` (printed to stdout only; never write it to a file in the repo) |
+| `KUBE_CONFIG` | `KUBECONFIG=~/.kube/oracle-k3d-dev.yaml infra/k8s/ci-kubeconfig.sh \| gh secret set KUBE_CONFIG` (printed to stdout only; never write it to a file in the repo) |
 | `CLOUDFLARE_API_TOKEN` | Token from the Cloudflare section |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 API token for the state bucket (used by `terraform.yml` as `AWS_*`) |
 
 4. Optional repo variables: `PUBLIC_API_BASE_URL` (the API URL baked into the site), `SITE_ORIGIN` (the custom-domain origin for API CORS), `TF_STATE_BUCKET`, `CUSTOM_DOMAIN` + `ZONE_ID` (for `terraform.yml`).
-5. Run the bootstrap, create the R2 token, then `terraform apply` `infra/` (locally or via `terraform.yml`) before the first push to `main`.
+5. Run the bootstrap, create the R2 token, then `terraform apply` `infra/cloudflare/` (locally or via `terraform.yml`) before the first push to `main`.

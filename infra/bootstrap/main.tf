@@ -1,4 +1,4 @@
-# Creates the R2 bucket that holds infra/'s Terraform state.
+# Creates the R2 bucket that holds infra/cloudflare's Terraform state.
 # This root's own state stays LOCAL (gitignored); if it is lost, re-import the bucket:
 #   terraform import cloudflare_r2_bucket.tfstate '<account_id>/<bucket_name>/default'
 terraform {
@@ -46,6 +46,6 @@ output "bucket" {
 }
 
 output "s3_endpoint" {
-  description = "Use as endpoints.s3 in infra/backend.hcl."
+  description = "Use as endpoints.s3 in infra/cloudflare/backend.hcl."
   value       = "https://${var.account_id}.r2.cloudflarestorage.com"
 }

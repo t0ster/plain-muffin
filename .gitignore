@@ -35,3 +35,6 @@ kubeconfig
 *.kubeconfig
 kubeconfig*.yaml
 *.token
+
+# wrangler local state
+.wrangler/

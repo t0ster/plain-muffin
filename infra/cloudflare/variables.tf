@@ -4,7 +4,7 @@ variable "account_id" {
 }
 
 variable "worker_name" {
-  description = "Worker name. Must match `name` in ../wrangler.jsonc."
+  description = "Worker name. Must match `name` in frontend/wrangler.jsonc."
   type        = string
   default     = "plain-muffin"
 }

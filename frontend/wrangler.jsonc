@@ -1,5 +1,5 @@
 // Wrangler deploys the static Astro build (Worker version + assets).
-// Terraform (infra/) owns the Worker entity and its custom domain: run `terraform apply` once before the first deploy.
+// Terraform (infra/cloudflare/) owns the Worker entity and its custom domain: run `terraform apply` once before the first deploy.
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "plain-muffin",
